@@ -11,7 +11,7 @@ import {
   createDefaultProject 
 } from './lib/storage';
 import { runFullPreflight } from './lib/preflightEngine';
-import { autoNormalizeSlots, createEmptyStats } from './lib/svgUtils';
+import { autoNormalizeSlots, createEmptyStats, sanitizeProjectSlots } from './lib/svgUtils';
 
 // Components
 import { Header, ViewMode } from './components/Header';
@@ -473,9 +473,17 @@ function AppContent() {
             metrics={metrics}
             onRestoreBackup={(data) => {
               if (data.projects && data.projects.length > 0) {
-                setProjects(data.projects);
-                setActiveProjectId(data.projects[0].id);
-                data.projects.forEach(p => saveProject(p));
+                // Critical fix (23 Nov 2026): a backup file is untrusted input.
+                // Re-sanitize every slot before it reaches state/storage, so a
+                // malicious file cannot plant raw SVG that later renders via
+                // dangerouslySetInnerHTML. sanitizeProjectSlots also drops
+                // the unsanitized rawSvgContent copy.
+                const cleanProjects = data.projects
+                  .filter((p): p is Project => !!p && typeof p === 'object')
+                  .map(p => sanitizeProjectSlots(p));
+                setProjects(cleanProjects);
+                setActiveProjectId(cleanProjects[0].id);
+                cleanProjects.forEach(p => saveProject(p));
               }
               if (data.rejections) {
                 setRejections(data.rejections);

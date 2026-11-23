@@ -1,4 +1,4 @@
-import { sanitizeAndInspectSvg, generateStandaloneStockSvg, generateQCReport, verifyExportedSvg, removeLiveTextFromSvg } from '../src/lib/svgUtils';
+import { sanitizeAndInspectSvg, generateStandaloneStockSvg, generateQCReport, verifyExportedSvg, removeLiveTextFromSvg, sanitizeProjectSlots } from '../src/lib/svgUtils';
 import { runAdobeStockPreflight } from '../src/lib/preflightEngine';
 import { createDefaultProject, getStoredProjects, saveProject } from '../src/lib/storage';
 import { FIXTURES } from './fixtures/svgFixtures';
@@ -245,6 +245,65 @@ async function runAllTests() {
     assert(nodeDensityItem !== undefined, 'Preflight contains rule-node-density-complexity check');
     assert(nodeDensityItem?.status === 'warning', 'Correctly flags slot with 950 nodes as warning');
     assert(nodeDensityItem?.message.includes('950 nodes') === true, 'Preflight warning mentions node count (950 nodes)');
+  }
+
+  // ----------------------------------------------------
+  // TEST GROUP 10: CRITICAL FIX — EXPORT & RESTORE SANITIZATION (23 Nov 2026)
+  // Adversarial inputs that bypassed sanitization before the fix: dirty
+  // slot content reaching generateStandaloneStockSvg / restore un-sanitized.
+  // ----------------------------------------------------
+  console.log('\n--- TEST GROUP 10: Export & Restore Sanitization (Critical Fix) ---');
+  {
+    const DIRTY_SVG = '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">'
+      + '<script>alert(1)</script>'
+      + '<iframe src="https://evil.example/"></iframe>'
+      + '<animate attributeName="href" values="javascript:alert(2)" />'
+      + '<set attributeName="x" to="0" />'
+      + '<a href="javascript:alert(3)"><text>click</text></a>'
+      + '<use href="https://evil.example/x.svg#y" />'
+      + '<image href="data:image/png;base64,iVBORw0KGgo=" width="10" height="10" />'
+      + '<style>@import url(https://evil.example/x.css); .a { fill: red; }</style>'
+      + '<rect x="10" y="10" width="80" height="80" style="fill: red; background: url(javascript:alert(4))" onload="alert(5)" />'
+      + '<path d="M10 10h80v80H10z" fill="#2E7CC1" />'
+      + '</svg>';
+
+    // 1. Sanitizer strips every dangerous construct, keeps legit geometry.
+    const inspected = sanitizeAndInspectSvg(DIRTY_SVG, 'Dirty Slot');
+    assert(!inspected.cleanSvg.includes('<script'), 'Sanitizer strips <script> from dirty SVG');
+    assert(!inspected.cleanSvg.includes('<iframe'), 'Sanitizer strips <iframe> from dirty SVG');
+    assert(!inspected.cleanSvg.includes('<animate'), 'Sanitizer strips <animate> from dirty SVG');
+    assert(!inspected.cleanSvg.includes('<set'), 'Sanitizer strips <set> from dirty SVG');
+    assert(!inspected.cleanSvg.includes('javascript:'), 'Sanitizer strips javascript: URLs from dirty SVG');
+    assert(!inspected.cleanSvg.includes('evil.example'), 'Sanitizer strips external references from dirty SVG');
+    assert(!inspected.cleanSvg.includes('onload'), 'Sanitizer strips on* handlers from dirty SVG');
+    assert(inspected.cleanSvg.includes('M10 10h80v80H10z'), 'Sanitizer keeps legit vector geometry');
+
+    // 2. Export re-sanitizes stored slot content (the bypass): a dirty slot
+    // that never went through the importer must not leak into the export.
+    const dirtyProj = JSON.parse(JSON.stringify(createDefaultProject()));
+    dirtyProj.slots[0].svgContent = DIRTY_SVG;
+    dirtyProj.slots[0].scale = NaN;
+    dirtyProj.slots[0].offsetX = Infinity;
+    const exported = generateStandaloneStockSvg(dirtyProj);
+    assert(!exported.includes('<script'), 'Export strips <script> from dirty stored slot');
+    assert(!exported.includes('<animate') && !exported.includes('<iframe'), 'Export strips <animate>/<iframe> from dirty stored slot');
+    assert(!exported.includes('javascript:') && !exported.includes('evil.example'), 'Export strips dangerous URLs from dirty stored slot');
+    assert(!exported.includes('NaN') && !exported.includes('Infinity'), 'Export has no NaN/Infinity transforms from bad scale/offset');
+    assert(exported.includes('M10 10h80v80H10z'), 'Export keeps legit geometry from dirty stored slot');
+
+    // 3. Restore path: sanitizeProjectSlots cleans slots and drops raw copy.
+    const restoredProj = JSON.parse(JSON.stringify(createDefaultProject()));
+    restoredProj.slots[0].svgContent = DIRTY_SVG;
+    restoredProj.slots[0].rawSvgContent = DIRTY_SVG;
+    const cleaned = sanitizeProjectSlots(restoredProj);
+    assert(!cleaned.slots[0].svgContent.includes('<script') && !cleaned.slots[0].svgContent.includes('javascript:'), 'Restore sanitization strips dangerous content from slot');
+    assert(cleaned.slots[0].rawSvgContent === undefined, 'Restore sanitization drops unsanitized rawSvgContent');
+    assert(cleaned.slots[0].stats !== undefined, 'Restore sanitization refreshes slot stats');
+
+    // 4. No regression: a clean default project survives re-sanitization intact.
+    const cleanAgain = sanitizeProjectSlots(createDefaultProject());
+    assert(cleanAgain.slots.length === 16, 'Clean project still has 16 slots after re-sanitization');
+    assert(cleanAgain.slots.every((s: any) => s.svgContent.length > 20), 'Clean project slots keep their SVG content after re-sanitization');
   }
 
   // ----------------------------------------------------

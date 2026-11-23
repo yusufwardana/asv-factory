@@ -155,17 +155,26 @@ export function sanitizeAndInspectSvg(rawSvg: string, slotLabel?: string, slotIn
     };
   }
 
-  // 1. Remove dangerous executable elements: <script>, <foreignObject>
+  // 1. Remove dangerous executable / embedding elements. This is a denylist
+  // for tags that have no place in a stock vector: scripts, HTML embedding,
+  // SMIL animation (can rewrite attributes, including href, after sanitizing),
+  // links, and media that can load external content.
+  // Counted before removal: stats.hasScripts below reports what was found.
   const scripts = doc.querySelectorAll('script');
-  if (scripts.length > 0) {
-    scripts.forEach(s => s.remove());
-    logs.push(`Security: Removed ${scripts.length} <script> executable tag(s).`);
-  }
-
-  const foreignObjects = doc.querySelectorAll('foreignObject');
-  if (foreignObjects.length > 0) {
-    foreignObjects.forEach(f => f.remove());
-    logs.push(`Security: Removed ${foreignObjects.length} <foreignObject> HTML embedding tag(s).`);
+  const dangerousTags = [
+    'script', 'foreignObject',
+    'animate', 'animateTransform', 'animateMotion', 'set',
+    'iframe', 'object', 'embed', 'link', 'a', 'video', 'audio',
+    'handler', 'listener'
+  ];
+  const dangerousEls = doc.querySelectorAll(dangerousTags.join(','));
+  if (dangerousEls.length > 0) {
+    const removedKinds = new Set<string>();
+    dangerousEls.forEach(el => {
+      removedKinds.add(el.tagName.toLowerCase());
+      el.remove();
+    });
+    logs.push(`Security: Removed ${dangerousEls.length} dangerous element(s): ${[...removedKinds].join(', ')}.`);
   }
 
   // 2. Remove editor metadata & namespaces: inkscape, sodipodi, adobe, sketch, rdf, metadata
@@ -175,14 +184,18 @@ export function sanitizeAndInspectSvg(rawSvg: string, slotLabel?: string, slotIn
     logs.push('Cleaned: Stripped editor metadata / RDF block.');
   });
 
-  // Clean <style> tags containing remote @import or javascript:
+  // Clean <style> tags: drop the whole block when it pulls in anything
+  // external or executable (@import, javascript:, data: URLs, url(http...));
+  // otherwise strip only the @import rules.
   const styleTags = doc.querySelectorAll('style');
   styleTags.forEach(st => {
-    let css = st.textContent || '';
-    if (/@import\s+(url\()?['"]?(https?:|\/\/)/i.test(css)) {
-      logs.push('Security: Removed external @import in stylesheet.');
-      css = css.replace(/@import\s+[^;]+;/gi, '');
-      st.textContent = css;
+    const css = st.textContent || '';
+    if (/@import|javascript:|data:text\/html|url\(\s*['"]?(https?:|\/\/|data:|javascript:)/i.test(css)) {
+      logs.push('Security: Removed <style> block with external or executable content.');
+      st.remove();
+    } else if (/@import/i.test(css)) {
+      logs.push('Security: Removed @import rule from stylesheet.');
+      st.textContent = css.replace(/@import\s+[^;]+;/gi, '');
     }
   });
 
@@ -384,10 +397,12 @@ export function sanitizeAndInspectSvg(rawSvg: string, slotLabel?: string, slotIn
         removedHandlersCount++;
       }
 
-      // Javascript URLs
-      if ((name === 'href' || name === 'xlink:href') && val.trim().toLowerCase().startsWith('javascript:')) {
+      // Dangerous URL schemes — never allowed in href/src.
+      const lowerVal = val.trim().toLowerCase();
+      if ((name === 'href' || name === 'xlink:href' || name === 'src') && (lowerVal.startsWith('javascript:') || lowerVal.startsWith('vbscript:') || lowerVal.startsWith('data:'))) {
         attrsToRemove.push(attr.name);
-        logs.push('Security: Removed javascript: protocol link.');
+        hasExternalRefs = true;
+        logs.push('Security: Removed dangerous-protocol link (javascript:/vbscript:/data:).');
       }
 
       // Remote URLs / external resources
@@ -395,6 +410,22 @@ export function sanitizeAndInspectSvg(rawSvg: string, slotLabel?: string, slotIn
         hasExternalRefs = true;
         attrsToRemove.push(attr.name);
         logs.push(`Security: Removed external reference URL: ${val}`);
+      }
+
+      // External file references on <use>/<image>: only same-document
+      // #fragments are allowed. Anything else (evil.svg, data:, http...)
+      // can pull in outside content after sanitizing.
+      if ((tagName === 'use' || tagName === 'image') && (name === 'href' || name === 'xlink:href') && !lowerVal.startsWith('#') && !attrsToRemove.includes(attr.name)) {
+        attrsToRemove.push(attr.name);
+        hasExternalRefs = true;
+        logs.push(`Security: Removed external <${tagName}> reference: ${val.slice(0, 80)}`);
+      }
+
+      // Unsafe inline styles: javascript:, CSS expressions/behavior, or
+      // url() pointing outside the document. The whole style attribute goes.
+      if (name === 'style' && /javascript:|expression\s*\(|behavior\s*:|url\(\s*['"]?(https?:|\/\/|data:|javascript:)/i.test(val)) {
+        attrsToRemove.push(attr.name);
+        logs.push('Security: Removed unsafe inline style attribute.');
       }
 
       // Base64 embedded raster in fills/images
@@ -802,6 +833,44 @@ export function autoNormalizeSlots(slots: IconSlot[], targetSlotSize: number = 2
 }
 
 /**
+ * Re-sanitizes every slot of a project, e.g. after restoring a backup file.
+ * Stored svgContent must never be trusted: it may come from a file that never
+ * passed through sanitizeAndInspectSvg. Also drops the unsanitized raw copy
+ * (rawSvgContent), so no dirty SVG survives in storage to be rendered later.
+ * A slot that fails sanitization is emptied rather than kept raw.
+ */
+export function sanitizeProjectSlots(project: Project): Project {
+  if (!project || typeof project !== 'object') return project;
+  const slots = Array.isArray(project.slots) ? project.slots : [];
+  return {
+    ...project,
+    slots: slots.map((slot, idx) => {
+      if (!slot || typeof slot !== 'object') return slot;
+      if (typeof slot.svgContent !== 'string' || slot.svgContent.length < 1) {
+        return { ...slot, svgContent: '', rawSvgContent: undefined };
+      }
+      try {
+        const inspected = sanitizeAndInspectSvg(slot.svgContent, slot.label, idx);
+        return {
+          ...slot,
+          svgContent: inspected.cleanSvg,
+          rawSvgContent: undefined,
+          stats: inspected.stats,
+          sanitizationLog: [...(slot.sanitizationLog || []), ...inspected.logs],
+        };
+      } catch {
+        return {
+          ...slot,
+          svgContent: '',
+          rawSvgContent: undefined,
+          sanitizationLog: [...(slot.sanitizationLog || []), 'Security: Slot content failed sanitization and was cleared.'],
+        };
+      }
+    }),
+  };
+}
+
+/**
  * Generates the clean standalone stock SVG conforming to Adobe Stock standards:
  * - Proper viewBox, width, height (e.g. 4000x4000)
  * - Clean organized <g id="icon-01-label"> groups
@@ -829,12 +898,26 @@ export function generateStandaloneStockSvg(project: Project): string {
     const cleanLabel = slot.label.replace(/^\d+[\s_-]*/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
     const safeId = `icon-${String(idx + 1).padStart(2, '0')}-${cleanLabel}`;
 
-    const x = slotCenterX + (slot.offsetX || 0);
-    const y = slotCenterY + (slot.offsetY || 0);
+    // Critical fix (23 Nov 2026): never trust stored slot content. A slot can
+    // arrive from a backup file or an older storage entry without ever passing
+    // through sanitizeAndInspectSvg, so re-sanitize here before interpolating
+    // it into the exported document. A slot that fails sanitization is
+    // skipped rather than exported raw.
+    let inner = '';
+    try {
+      const inspected = sanitizeAndInspectSvg(slot.svgContent, slot.label, idx);
+      inner = extractInnerSvgContent(inspected.cleanSvg);
+    } catch {
+      return;
+    }
+    if (!inner) return;
 
-    const inner = extractInnerSvgContent(slot.svgContent);
+    // Guard against NaN/Infinity scale/offsets producing invalid transforms.
+    const safeScale = Number.isFinite(baseScale) ? baseScale : 1;
+    const safeX = Number.isFinite(slotCenterX + (slot.offsetX || 0)) ? slotCenterX + (slot.offsetX || 0) : slotCenterX;
+    const safeY = Number.isFinite(slotCenterY + (slot.offsetY || 0)) ? slotCenterY + (slot.offsetY || 0) : slotCenterY;
 
-    groupsXml += `\n  <!-- ${escapeXml(slot.label)} -->\n  <g id="${safeId}" transform="translate(${x}, ${y}) scale(${baseScale}) translate(-50, -50)">\n    ${inner}\n  </g>`;
+    groupsXml += `\n  <!-- ${escapeXml(slot.label)} -->\n  <g id="${safeId}" transform="translate(${safeX}, ${safeY}) scale(${safeScale}) translate(-50, -50)">\n    ${inner}\n  </g>`;
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
