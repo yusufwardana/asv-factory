@@ -11,6 +11,7 @@ import {
   FileText
 } from 'lucide-react';
 import { Project, RejectionLog, DailyMetrics } from '../types';
+import { validateBackupPayload } from '../lib/backupValidation';
 
 interface BackupViewProps {
   currentProject: Project;
@@ -68,30 +69,35 @@ export const BackupView: React.FC<BackupViewProps> = ({
     setTimeout(() => setSuccessMsg(null), 3000);
   };
 
-  // Import / restore
+  // Import / restore. Validate the complete envelope before mutating application state.
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
+
+    if (file.size > 25 * 1024 * 1024) {
+      alert('Backup file exceeds the 25 MB restore limit.');
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (ev) => {
       try {
-        const parsed = JSON.parse(ev.target?.result as string);
-        if (parsed.projects && Array.isArray(parsed.projects)) {
-          onRestoreBackup(parsed);
-          setSuccessMsg(`Restored ${parsed.projects.length} projects successfully.`);
-        } else if (parsed.id && parsed.slots) {
-          // Single project file
-          onRestoreBackup({ projects: [parsed] });
-          setSuccessMsg(`Restored project "${parsed.name}" successfully.`);
+        const parsed: unknown = JSON.parse(String(ev.target?.result ?? ''));
+        const validation = validateBackupPayload(parsed);
+        if (!validation.ok) {
+          alert(`Backup rejected: ${validation.error}`);
+          return;
         }
+        onRestoreBackup(validation.data);
+        setSuccessMsg(`Validated and restored ${validation.data.projects.length} project(s).`);
         setTimeout(() => setSuccessMsg(null), 3000);
-      } catch (err) {
+      } catch {
         alert('Invalid JSON backup file.');
       }
     };
+    reader.onerror = () => alert('Could not read the selected backup file.');
     reader.readAsText(file);
-    e.target.value = '';
   };
 
   return (
