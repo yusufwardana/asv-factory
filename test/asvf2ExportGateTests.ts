@@ -1,5 +1,6 @@
 import { evaluateExportGate, ExportGateInput } from '../src/lib/exportGate';
 import { createDefaultProject, getStoredProjects, saveProject } from '../src/lib/storage';
+import { checkProjectSimilarityFromDB } from '../src/lib/similarityGuard';
 import { computeSha256 } from '../src/lib/domUtils';
 import { runAdobeStockPreflight } from '../src/lib/preflightEngine';
 import { JSDOM } from 'jsdom';
@@ -58,6 +59,8 @@ const savedStarter = { ...starter, name: 'ASVF 2.0 Persistence Regression' };
 await saveProject(savedStarter);
 const reloaded = await getStoredProjects();
 assert(reloaded.some(project => project.id === savedStarter.id && project.name === savedStarter.name), 'Project survives localStorage fallback save/load round-trip');
+const unavailableSimilarity = await checkProjectSimilarityFromDB(starter);
+assert(unavailableSimilarity.checkStatus === 'error', 'Similarity guard reports unavailable authoritative IndexedDB instead of a clean catalog');
 const sha = await computeSha256('ASVF 2.0 integrity check');
 assert(/^[a-f0-9]{64}$/.test(sha), 'Integrity helper returns a 64-character SHA-256 digest');
 
