@@ -1,11 +1,12 @@
 import { evaluateExportGate, ExportGateInput } from '../src/lib/exportGate';
-import { createDefaultProject } from '../src/lib/storage';
+import { createDefaultProject, getStoredProjects, saveProject } from '../src/lib/storage';
 import { computeSha256 } from '../src/lib/domUtils';
 import { JSDOM } from 'jsdom';
 
 const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>');
 (globalThis as any).window = dom.window;
 (globalThis as any).document = dom.window.document;
+(globalThis as any).localStorage = { store: {} as Record<string, string>, getItem(key: string) { return this.store[key] ?? null; }, setItem(key: string, value: string) { this.store[key] = value; }, removeItem(key: string) { delete this.store[key]; } };
 
 
 let passed = 0;
@@ -49,6 +50,10 @@ assert(starter.status === 'ASSEMBLY', 'Starter project begins in ASSEMBLY');
 assert(starter.humanReviewed === false, 'Starter project is not falsely marked human-reviewed');
 assert(starter.approvedForExport === false, 'Starter project requires explicit export approval');
 assert(Object.values(starter.aiChecklist).every(value => value === false), 'AI provenance checklist requires explicit contributor confirmation');
+const savedStarter = { ...starter, name: 'ASVF 2.0 Persistence Regression' };
+await saveProject(savedStarter);
+const reloaded = await getStoredProjects();
+assert(reloaded.some(project => project.id === savedStarter.id && project.name === savedStarter.name), 'Project survives localStorage fallback save/load round-trip');
 const sha = await computeSha256('ASVF 2.0 integrity check');
 assert(/^[a-f0-9]{64}$/.test(sha), 'Integrity helper returns a 64-character SHA-256 digest');
 
