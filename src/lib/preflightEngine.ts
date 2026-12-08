@@ -1,5 +1,5 @@
 import { Project, PreflightItem, PreflightResult, DetailedElementCounts } from '../types';
-import { extractProjectPalette } from './svgUtils';
+import { extractProjectPalette, sanitizeAndInspectSvg } from './svgUtils';
 import { checkProjectSimilarity } from './similarityGuard';
 import { getPresetCanvasRule, ADOBE_STOCK_RULES } from './adobeStockRules';
 
@@ -15,14 +15,35 @@ export function runAdobeStockPreflight(project: Project, existingProjects: Proje
   // ==========================================
   // 1. FILE & FORMAT VALIDITY
   // ==========================================
-  items.push({
-    id: ADOBE_STOCK_RULES['rule-svg-xml-validity'].id,
-    category: 'file',
-    title: ADOBE_STOCK_RULES['rule-svg-xml-validity'].name,
-    status: 'pass',
-    message: 'Valid XML namespace (SVG 1.1 / SVG 2) and standard SVG root container verified.',
-    detail: 'All SVG XML structures parsed successfully with clean DOM hierarchies.'
+  const invalidXmlSlots = project.slots.filter(slot => {
+    try {
+      const inspection = sanitizeAndInspectSvg(slot.svgContent, slot.label, slot.index);
+      return inspection.logs.some(log => /XML Parsing error|No root <svg>|Error:/i.test(log));
+    } catch {
+      return true;
+    }
   });
+
+  if (invalidXmlSlots.length > 0) {
+    items.push({
+      id: ADOBE_STOCK_RULES['rule-svg-xml-validity'].id,
+      category: 'file',
+      title: ADOBE_STOCK_RULES['rule-svg-xml-validity'].name,
+      status: 'fail',
+      message: `Malformed or invalid SVG XML detected in ${invalidXmlSlots.length} slot(s): ${invalidXmlSlots.map(slot => slot.label).join(', ')}.`,
+      detail: 'Every populated slot must parse as a valid SVG document before export.',
+      fixActionLabel: 'Replace Invalid SVG'
+    });
+  } else {
+    items.push({
+      id: ADOBE_STOCK_RULES['rule-svg-xml-validity'].id,
+      category: 'file',
+      title: ADOBE_STOCK_RULES['rule-svg-xml-validity'].name,
+      status: 'pass',
+      message: 'Valid SVG XML and root containers verified for all populated slots.',
+      detail: 'All populated SVG documents parsed successfully.'
+    });
+  }
 
   const estimatedSizeKb = Math.round((JSON.stringify(project.slots).length * 0.75) / 1024);
   if (estimatedSizeKb > 45000) {
