@@ -1,6 +1,7 @@
 import { evaluateExportGate, ExportGateInput } from '../src/lib/exportGate';
 import { createDefaultProject, getStoredProjects, saveProject } from '../src/lib/storage';
 import { computeSha256 } from '../src/lib/domUtils';
+import { runAdobeStockPreflight } from '../src/lib/preflightEngine';
 import { JSDOM } from 'jsdom';
 
 const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>');
@@ -47,6 +48,9 @@ assert(!evaluateExportGate({ ...valid, preflightFailCount: 1, verificationState:
 
 const starter = createDefaultProject();
 assert(starter.status === 'ASSEMBLY', 'Starter project begins in ASSEMBLY');
+const malformedProject = { ...starter, slots: starter.slots.map((slot, index) => index === 0 ? { ...slot, svgContent: '<svg><path></svg>' } : slot) };
+const malformedPreflight = runAdobeStockPreflight(malformedProject);
+assert(malformedPreflight.items[0]?.status === 'fail', 'Preflight fails malformed SVG XML instead of hardcoding a pass');
 assert(starter.humanReviewed === false, 'Starter project is not falsely marked human-reviewed');
 assert(starter.approvedForExport === false, 'Starter project requires explicit export approval');
 assert(Object.values(starter.aiChecklist).every(value => value === false), 'AI provenance checklist requires explicit contributor confirmation');
