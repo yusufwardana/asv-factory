@@ -614,7 +614,7 @@ export function runAdobeStockPreflight(project: Project, existingProjects: Proje
   const passCount = items.filter(i => i.status === 'pass').length;
 
   const overall = failCount > 0 ? 'FAIL' : (warningCount > 0 ? 'WARNING' : 'PASS');
-  const readyForReview = failCount === 0 && activeSlots.length > 0 && project.aiStatus !== 'unsure';
+  const readyForReview = failCount === 0 && activeSlots.length > 0 && project.aiStatus !== 'unsure' && (warningCount === 0 || project.humanReviewed);
 
   let statusVerdict: 'NOT READY' | 'NEEDS REVIEW' | 'READY FOR HUMAN REVIEW' = 'NOT READY';
   if (failCount === 0) {
