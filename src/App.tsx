@@ -480,10 +480,16 @@ function AppContent() {
                 // the unsanitized rawSvgContent copy.
                 const cleanProjects = data.projects
                   .filter((p): p is Project => !!p && typeof p === 'object')
-                  .map(p => sanitizeProjectSlots(p));
+                  .map(p => sanitizeProjectSlots(p))
+                  .filter((p): p is Project => !!p && typeof p.id === 'string' && p.id.length > 0);
+                // Never replace the current workspace or dereference [0] if all entries were discarded.
+                if (cleanProjects.length === 0) {
+                  alert('Restore rejected: no valid projects remained after SVG sanitization.');
+                  return;
+                }
                 setProjects(cleanProjects);
                 setActiveProjectId(cleanProjects[0].id);
-                cleanProjects.forEach(p => saveProject(p));
+                cleanProjects.forEach(p => { void saveProject(p); });
               }
               if (data.rejections) {
                 setRejections(data.rejections);
