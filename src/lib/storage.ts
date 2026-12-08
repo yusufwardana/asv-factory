@@ -133,39 +133,69 @@ function fallbackGetProjects(resolve: (val: Project[]) => void) {
 
 export async function saveProject(project: Project): Promise<void> {
   let indexedDbError: unknown = null;
+  let persistedProjects: Project[] | null = null;
+
   try {
     const db = await getDB();
     const tx = db.transaction(STORE_PROJECTS, 'readwrite');
-    tx.objectStore(STORE_PROJECTS).put(project);
+    const store = tx.objectStore(STORE_PROJECTS);
+    const readRequest = store.getAll();
+    readRequest.onsuccess = () => {
+      const current = readRequest.result as Project[];
+      const index = current.findIndex(item => item.id === project.id);
+      if (index >= 0) current[index] = project;
+      else current.push(project);
+      persistedProjects = current;
+      store.put(project);
+    };
     await waitForTransaction(tx);
-  } catch (error) { indexedDbError = error; }
+  } catch (error) {
+    indexedDbError = error;
+  }
 
   try {
-    const current = readProjectMirror();
-    const index = current.findIndex(item => item.id === project.id);
-    if (index >= 0) current[index] = project;
-    else current.push(project);
+    const current = persistedProjects || readProjectMirror();
+    if (!persistedProjects) {
+      const index = current.findIndex(item => item.id === project.id);
+      if (index >= 0) current[index] = project;
+      else current.push(project);
+    }
     localStorage.setItem(LS_PROJECTS_KEY, JSON.stringify(current));
   } catch (mirrorError) {
-    if (indexedDbError) throw new Error('Project could not be saved to IndexedDB or localStorage.', { cause: indexedDbError });
+    if (indexedDbError) {
+      throw new Error('Project could not be saved to IndexedDB or localStorage.', { cause: indexedDbError });
+    }
     console.warn('Project saved to IndexedDB, but localStorage mirror could not be updated.', mirrorError);
   }
-  if (indexedDbError) console.warn('IndexedDB unavailable; project was saved to the localStorage fallback.', indexedDbError);
+
+  if (indexedDbError) {
+    console.warn('IndexedDB unavailable; project was saved to the localStorage fallback.', indexedDbError);
+  }
 }
 
 export async function deleteProject(id: string): Promise<void> {
   let indexedDbError: unknown = null;
+  let persistedProjects: Project[] | null = null;
+
   try {
     const db = await getDB();
     const tx = db.transaction(STORE_PROJECTS, 'readwrite');
-    tx.objectStore(STORE_PROJECTS).delete(id);
+    const store = tx.objectStore(STORE_PROJECTS);
+    store.delete(id);
+    const readRequest = store.getAll();
+    readRequest.onsuccess = () => { persistedProjects = readRequest.result as Project[]; };
     await waitForTransaction(tx);
-  } catch (error) { indexedDbError = error; }
+  } catch (error) {
+    indexedDbError = error;
+  }
+
   try {
-    const filtered = readProjectMirror().filter(project => project.id !== id);
+    const filtered = (persistedProjects || readProjectMirror()).filter(project => project.id !== id);
     localStorage.setItem(LS_PROJECTS_KEY, JSON.stringify(filtered));
   } catch (mirrorError) {
-    if (indexedDbError) throw new Error('Project could not be deleted from IndexedDB or localStorage.', { cause: indexedDbError });
+    if (indexedDbError) {
+      throw new Error('Project could not be deleted from IndexedDB or localStorage.', { cause: indexedDbError });
+    }
     console.warn('Project deleted from IndexedDB, but localStorage mirror could not be updated.', mirrorError);
   }
 }
