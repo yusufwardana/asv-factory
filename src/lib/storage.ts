@@ -17,6 +17,23 @@ const LS_METRICS_KEY = 'asvf_metrics_v1';
 
 let dbInstance: IDBDatabase | null = null;
 
+function waitForTransaction(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed.'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted.'));
+  });
+}
+
+function readProjectMirror(): Project[] {
+  const raw = localStorage.getItem(LS_PROJECTS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed as Project[] : [];
+  } catch { return []; }
+}
+
 async function getDB(): Promise<IDBDatabase> {
   if (dbInstance) return dbInstance;
 
@@ -115,41 +132,42 @@ function fallbackGetProjects(resolve: (val: Project[]) => void) {
 }
 
 export async function saveProject(project: Project): Promise<void> {
-  // Sync to localStorage
-  try {
-    const current = await getStoredProjects();
-    const index = current.findIndex(p => p.id === project.id);
-    if (index >= 0) {
-      current[index] = project;
-    } else {
-      current.push(project);
-    }
-    localStorage.setItem(LS_PROJECTS_KEY, JSON.stringify(current));
-  } catch {}
-
+  let indexedDbError: unknown = null;
   try {
     const db = await getDB();
     const tx = db.transaction(STORE_PROJECTS, 'readwrite');
-    const store = tx.objectStore(STORE_PROJECTS);
-    store.put(project);
-  } catch (e) {
-    console.warn('Could not save to IndexedDB', e);
+    tx.objectStore(STORE_PROJECTS).put(project);
+    await waitForTransaction(tx);
+  } catch (error) { indexedDbError = error; }
+
+  try {
+    const current = readProjectMirror();
+    const index = current.findIndex(item => item.id === project.id);
+    if (index >= 0) current[index] = project;
+    else current.push(project);
+    localStorage.setItem(LS_PROJECTS_KEY, JSON.stringify(current));
+  } catch (mirrorError) {
+    if (indexedDbError) throw new Error('Project could not be saved to IndexedDB or localStorage.', { cause: indexedDbError });
+    console.warn('Project saved to IndexedDB, but localStorage mirror could not be updated.', mirrorError);
   }
+  if (indexedDbError) console.warn('IndexedDB unavailable; project was saved to the localStorage fallback.', indexedDbError);
 }
 
 export async function deleteProject(id: string): Promise<void> {
-  try {
-    const current = await getStoredProjects();
-    const filtered = current.filter(p => p.id !== id);
-    localStorage.setItem(LS_PROJECTS_KEY, JSON.stringify(filtered));
-  } catch {}
-
+  let indexedDbError: unknown = null;
   try {
     const db = await getDB();
     const tx = db.transaction(STORE_PROJECTS, 'readwrite');
-    const store = tx.objectStore(STORE_PROJECTS);
-    store.delete(id);
-  } catch {}
+    tx.objectStore(STORE_PROJECTS).delete(id);
+    await waitForTransaction(tx);
+  } catch (error) { indexedDbError = error; }
+  try {
+    const filtered = readProjectMirror().filter(project => project.id !== id);
+    localStorage.setItem(LS_PROJECTS_KEY, JSON.stringify(filtered));
+  } catch (mirrorError) {
+    if (indexedDbError) throw new Error('Project could not be deleted from IndexedDB or localStorage.', { cause: indexedDbError });
+    console.warn('Project deleted from IndexedDB, but localStorage mirror could not be updated.', mirrorError);
+  }
 }
 
 // ---------------- REJECTIONS ----------------
@@ -370,15 +388,15 @@ export function createDefaultProject(): Project {
     palette: ['#062649', '#2E7CC1', '#4CA741', '#FEC912'],
     aiStatus: 'yes',
     aiChecklist: {
-      commercialTermsReviewed: true,
-      artworkVisuallyReviewed: true,
-      artifactsCorrected: true,
-      noUnauthorizedIp: true,
-      adobeAiCheckboxAcknowledged: true
+      commercialTermsReviewed: false,
+      artworkVisuallyReviewed: false,
+      artifactsCorrected: false,
+      noUnauthorizedIp: false,
+      adobeAiCheckboxAcknowledged: false
     },
     creationDate: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
-    status: 'READY',
+    status: 'ASSEMBLY',
     assetType: 'icon-sheet',
     canvasConfig: {
       width: 4000,
@@ -439,8 +457,8 @@ export function createDefaultProject(): Project {
         createdAt: new Date().toISOString()
       }
     ],
-    humanReviewed: true,
-    approvedForExport: true,
+    humanReviewed: false,
+    approvedForExport: false,
     notes: 'Meets 4000x4000 Adobe Stock spec. All icons vector stroked with 2.5px width and 50px safe margins.'
   };
 }
