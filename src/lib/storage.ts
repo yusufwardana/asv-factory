@@ -118,6 +118,22 @@ export async function getStoredProjects(): Promise<Project[]> {
   }
 }
 
+/**
+ * Loads the authoritative IndexedDB project catalog without silently substituting
+ * a starter project or an unverified localStorage snapshot.
+ */
+export async function getStoredProjectsStrict(): Promise<Project[]> {
+  const db = await getDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_PROJECTS, 'readonly');
+    const request = tx.objectStore(STORE_PROJECTS).getAll();
+    request.onsuccess = () => resolve(request.result as Project[]);
+    request.onerror = () => reject(request.error || new Error('Could not read the IndexedDB project catalog.'));
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB project catalog transaction failed.'));
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB project catalog transaction aborted.'));
+  });
+}
+
 function fallbackGetProjects(resolve: (val: Project[]) => void) {
   const lsData = localStorage.getItem(LS_PROJECTS_KEY);
   if (lsData) {
