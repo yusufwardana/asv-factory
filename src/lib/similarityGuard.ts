@@ -44,6 +44,8 @@ export interface SimilarityReportItem {
 }
 
 export interface SimilarityAuditResult {
+  checkStatus: 'complete' | 'error';
+  errorMessage?: string;
   hasMatches: boolean;
   highestScore: number;
   worstSeverity: 'clean' | 'low' | 'moderate' | 'high' | 'critical';
@@ -318,6 +320,7 @@ export function checkProjectSimilarity(current: Project, existingProjects: Proje
   
   if (otherProjects.length === 0) {
     return {
+      checkStatus: 'complete',
       hasMatches: false,
       highestScore: 0,
       worstSeverity: 'clean',
@@ -370,8 +373,10 @@ export async function checkProjectSimilarityFromDB(current: Project): Promise<Si
     const allStored = await getStoredProjects();
     return checkProjectSimilarity(current, allStored);
   } catch (err) {
-    console.warn('Could not query IndexedDB for similarity check, returning clean status', err);
+    console.warn('Could not query IndexedDB for similarity check', err);
     return {
+      checkStatus: 'error',
+      errorMessage: err instanceof Error ? err.message : 'Similarity scan unavailable',
       hasMatches: false,
       highestScore: 0,
       worstSeverity: 'clean',
