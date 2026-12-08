@@ -1,5 +1,5 @@
 import { Project } from '../types';
-import { getStoredProjects } from './storage';
+import { getStoredProjectsStrict } from './storage';
 
 export interface SubjectFingerprint {
   niche: string;
@@ -370,7 +370,7 @@ export function checkProjectSimilarity(current: Project, existingProjects: Proje
  */
 export async function checkProjectSimilarityFromDB(current: Project): Promise<SimilarityAuditResult> {
   try {
-    const allStored = await getStoredProjects();
+    const allStored = await getStoredProjectsStrict();
     return checkProjectSimilarity(current, allStored);
   } catch (err) {
     console.warn('Could not query IndexedDB for similarity check', err);
