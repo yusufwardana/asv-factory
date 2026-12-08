@@ -351,6 +351,7 @@ export function checkProjectSimilarity(current: Project, existingProjects: Proje
   const hasKeywordCannibalization = reports.some(r => r.metricsBreakdown.keywordOverlapPct >= 70);
 
   return {
+    checkStatus: 'complete',
     hasMatches: highestScore >= 35,
     highestScore,
     worstSeverity,
