@@ -1,5 +1,5 @@
 import { validateBackupPayload } from '../src/lib/backupValidation';
-import { createDefaultProject } from '../src/lib/storage';
+import type { Project } from '../src/types';
 
 let passed = 0;
 let failed = 0;
@@ -8,7 +8,7 @@ function assert(condition: boolean, name: string) {
   else { console.error(`  ✗ FAIL: ${name}`); failed++; }
 }
 
-const project = createDefaultProject();
+const project = { id: 'backup-test-1', name: 'Backup Test Project', slots: [], canvasConfig: {}, metadata: {} } as Project;
 assert(validateBackupPayload({ projects: [project] }).ok, 'Accepts a structurally valid full backup');
 assert(validateBackupPayload(project).ok, 'Accepts a single-project export');
 assert(!validateBackupPayload(null).ok, 'Rejects null payload');
