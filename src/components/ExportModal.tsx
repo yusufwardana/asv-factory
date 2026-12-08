@@ -36,6 +36,7 @@ import {
 } from '../lib/similarityGuard';
 import { SimilarityAuditModal } from './SimilarityAuditModal';
 import { useI18n } from '../lib/i18n';
+import { evaluateExportGate, ExportCheckState } from '../lib/exportGate';
 
 interface ExportModalProps {
   isOpen: boolean;
@@ -60,6 +61,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [showDetailedAudit, setShowDetailedAudit] = useState(false);
   const [overrideAcknowledged, setOverrideAcknowledged] = useState(false);
   const [verificationResult, setVerificationResult] = useState<ExportVerificationResult | null>(null);
+  const [verificationState, setVerificationState] = useState<ExportCheckState>('pending');
+  const [similarityState, setSimilarityState] = useState<ExportCheckState>('pending');
 
   // Similarity state initialized with in-memory check, updated via IndexedDB
   const [auditResult, setAuditResult] = useState<SimilarityAuditResult>(() => 
@@ -70,18 +73,31 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const standaloneSvg = generateStandaloneStockSvg(project);
 
   useEffect(() => {
-    if (isOpen) {
-      // Re-run against live IndexedDB database
-      checkProjectSimilarityFromDB(project).then(res => {
-        setAuditResult(res);
-      });
-      // Run asynchronous post-export verification on the generated SVG
-      verifyExportedSvg(standaloneSvg, project).then(ver => {
-        setVerificationResult(ver);
-      });
-      setOverrideAcknowledged(false);
-      setExportedSuccess(false);
-    }
+    if (!isOpen) return;
+    let active = true;
+    setVerificationResult(null);
+    setVerificationState('pending');
+    setSimilarityState('pending');
+    setOverrideAcknowledged(false);
+    setExportedSuccess(false);
+
+    checkProjectSimilarityFromDB(project).then(res => {
+      if (!active) return;
+      setAuditResult(res);
+      setSimilarityState(res.checkStatus === 'error' ? 'failed' : 'passed');
+    }).catch(() => {
+      if (active) setSimilarityState('failed');
+    });
+
+    verifyExportedSvg(standaloneSvg, project).then(ver => {
+      if (!active) return;
+      setVerificationResult(ver);
+      setVerificationState(ver.isValid ? 'passed' : 'failed');
+    }).catch(() => {
+      if (active) setVerificationState('failed');
+    });
+
+    return () => { active = false; };
   }, [isOpen, project, standaloneSvg]);
 
   if (!isOpen) return null;
@@ -100,7 +116,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const topMatch = auditResult.topMatch;
   const isHighRisk = auditResult.worstSeverity === 'critical' || auditResult.worstSeverity === 'high' || auditResult.flags.isColorOnlyVariant;
   const hasLiveText = project.slots.some(s => s.stats.textDetails?.count > 0 || s.stats.hasText);
-  const canExport = (!isHighRisk || overrideAcknowledged) && (!hasLiveText || project.assetType !== 'icon-sheet');
+  const exportGate = evaluateExportGate({
+    preflightFailCount: preflight.failCount,
+    verificationState,
+    verificationValid: verificationResult?.isValid === true,
+    similarityState,
+    highRiskSimilarity: isHighRisk,
+    similarityOverrideAcknowledged: overrideAcknowledged,
+    hasLiveText,
+    assetType: project.assetType,
+    humanReviewed: project.humanReviewed,
+    approvedForExport: project.approvedForExport
+  });
+  const canExport = exportGate.allowed;
 
   const metadataText = generateMetadataText(project);
   const adobeStockCsv = generateAdobeStockCsv(project, { includeIndividualSlots: true });
@@ -541,7 +569,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               onClick={handleDownloadPackageZip}
               disabled={isExporting || !canExport}
               className="px-4 py-2 rounded bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-neutral-950 font-bold transition-all shadow-lg flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
-              title={!canExport ? (hasLiveText ? 'Remove live text before exporting' : 'Confirm similarity verification above to unlock export') : undefined}
+              title={!canExport ? exportGate.reasons.join(' ') : undefined}
             >
               <FolderDown className="w-4 h-4" />
               <span>
