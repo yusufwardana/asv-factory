@@ -1,5 +1,5 @@
 import { Project } from '../types';
-import { getStoredProjects } from './storage';
+import { getStoredProjectsStrict } from './storage';
 
 export interface SubjectFingerprint {
   niche: string;
@@ -44,6 +44,8 @@ export interface SimilarityReportItem {
 }
 
 export interface SimilarityAuditResult {
+  checkStatus: 'complete' | 'error';
+  errorMessage?: string;
   hasMatches: boolean;
   highestScore: number;
   worstSeverity: 'clean' | 'low' | 'moderate' | 'high' | 'critical';
@@ -318,6 +320,7 @@ export function checkProjectSimilarity(current: Project, existingProjects: Proje
   
   if (otherProjects.length === 0) {
     return {
+      checkStatus: 'complete',
       hasMatches: false,
       highestScore: 0,
       worstSeverity: 'clean',
@@ -348,6 +351,7 @@ export function checkProjectSimilarity(current: Project, existingProjects: Proje
   const hasKeywordCannibalization = reports.some(r => r.metricsBreakdown.keywordOverlapPct >= 70);
 
   return {
+    checkStatus: 'complete',
     hasMatches: highestScore >= 35,
     highestScore,
     worstSeverity,
@@ -367,11 +371,13 @@ export function checkProjectSimilarity(current: Project, existingProjects: Proje
  */
 export async function checkProjectSimilarityFromDB(current: Project): Promise<SimilarityAuditResult> {
   try {
-    const allStored = await getStoredProjects();
+    const allStored = await getStoredProjectsStrict();
     return checkProjectSimilarity(current, allStored);
   } catch (err) {
-    console.warn('Could not query IndexedDB for similarity check, returning clean status', err);
+    console.warn('Could not query IndexedDB for similarity check', err);
     return {
+      checkStatus: 'error',
+      errorMessage: err instanceof Error ? err.message : 'Similarity scan unavailable',
       hasMatches: false,
       highestScore: 0,
       worstSeverity: 'clean',

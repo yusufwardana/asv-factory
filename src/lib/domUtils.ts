@@ -56,13 +56,7 @@ export async function computeSha256(content: string): Promise<string> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const nodeCrypto = require('crypto');
     return nodeCrypto.createHash('sha256').update(content, 'utf8').digest('hex');
-  } catch {
-    // Simple deterministic string fallback if neither is available
-    let hash = 0;
-    for (let i = 0; i < content.length; i++) {
-      hash = ((hash << 5) - hash) + content.charCodeAt(i);
-      hash |= 0;
-    }
-    return Math.abs(hash).toString(16).padStart(64, '0');
+  } catch (err) {
+    throw new Error('Cryptographic SHA-256 is unavailable; refusing to emit a non-cryptographic integrity value.', { cause: err });
   }
 }

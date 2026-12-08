@@ -160,7 +160,7 @@ async function runAllTests() {
     // Preflight run
     const preflight = runAdobeStockPreflight(solar, [solar]);
     assert(preflight.failCount === 0, `Zero preflight failures (got ${preflight.failCount})`);
-    assert(preflight.statusVerdict === 'READY FOR HUMAN REVIEW', `Verdict is READY FOR HUMAN REVIEW (got ${preflight.statusVerdict})`);
+    assert(preflight.statusVerdict === 'NEEDS REVIEW', `Unreviewed starter project requires human review (got ${preflight.statusVerdict})`);
 
     // Verify Export Output (Phase 17 & 18)
     const standaloneSvg = generateStandaloneStockSvg(solar);
