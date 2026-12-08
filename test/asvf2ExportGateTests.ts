@@ -1,0 +1,40 @@
+import { evaluateExportGate, ExportGateInput } from '../src/lib/exportGate';
+
+let passed = 0;
+let failed = 0;
+function assert(condition: boolean, name: string) {
+  if (condition) { console.log(`  ✓ PASS: ${name}`); passed++; }
+  else { console.error(`  ✗ FAIL: ${name}`); failed++; }
+}
+
+const valid: ExportGateInput = {
+  preflightFailCount: 0,
+  verificationState: 'passed',
+  verificationValid: true,
+  similarityState: 'passed',
+  highRiskSimilarity: false,
+  similarityOverrideAcknowledged: false,
+  hasLiveText: false,
+  assetType: 'icon-sheet',
+  humanReviewed: true,
+  approvedForExport: true
+};
+
+console.log('\n--- ASVF 2.0 Export Gate Regression Tests ---');
+assert(evaluateExportGate(valid).allowed, 'Allows a fully verified and approved project');
+assert(!evaluateExportGate({ ...valid, preflightFailCount: 1 }).allowed, 'Blocks preflight failures');
+assert(!evaluateExportGate({ ...valid, verificationState: 'pending' }).allowed, 'Fails closed while verification is pending');
+assert(!evaluateExportGate({ ...valid, verificationState: 'failed' }).allowed, 'Blocks failed export verification');
+assert(!evaluateExportGate({ ...valid, verificationValid: false }).allowed, 'Blocks invalid verification result');
+assert(!evaluateExportGate({ ...valid, similarityState: 'pending' }).allowed, 'Fails closed while similarity scan is pending');
+assert(!evaluateExportGate({ ...valid, similarityState: 'failed' }).allowed, 'Blocks unavailable similarity scan');
+assert(!evaluateExportGate({ ...valid, highRiskSimilarity: true }).allowed, 'Blocks unacknowledged high-risk similarity');
+assert(evaluateExportGate({ ...valid, highRiskSimilarity: true, similarityOverrideAcknowledged: true }).allowed, 'Allows explicitly acknowledged similarity review');
+assert(!evaluateExportGate({ ...valid, hasLiveText: true }).allowed, 'Blocks live text in icon sheets');
+assert(evaluateExportGate({ ...valid, hasLiveText: true, assetType: 'single-icon' }).allowed, 'Does not apply icon-sheet live-text rule to other asset types');
+assert(!evaluateExportGate({ ...valid, humanReviewed: false }).allowed, 'Requires human review');
+assert(!evaluateExportGate({ ...valid, approvedForExport: false }).allowed, 'Requires explicit export approval');
+assert(!evaluateExportGate({ ...valid, preflightFailCount: 1, verificationState: 'pending', similarityState: 'failed', humanReviewed: false, approvedForExport: false }).allowed, 'Accumulates multiple blocking reasons');
+
+console.log(`\nASVF 2.0 export gate: ${passed} passed, ${failed} failed.`);
+if (failed > 0) process.exitCode = 1;
