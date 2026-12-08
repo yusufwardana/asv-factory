@@ -19,19 +19,19 @@
 ### Sprint 1 — Critical reliability (P0)
 - [x] Create isolated feature branch from `main`.
 - [x] Add a pure export-gate policy with fail-closed behavior and regression tests.
-- [ ] Integrate export gate into every download action and UI state.
-- [ ] Make similarity scan errors explicit; never translate an unavailable scan into a clean result.
-- [ ] Correct starter project provenance and human-approval defaults.
-- [ ] Require actual SHA-256 implementation; remove non-cryptographic fallback.
-- [ ] Await IndexedDB transaction completion and surface write failures.
-- [ ] Add regression tests for each fix.
+- [x] Integrate the central export gate into SVG and ZIP download actions and UI state.
+- [x] Make similarity scan errors explicit; never translate an unavailable scan into a clean result.
+- [x] Correct starter project provenance and human-approval defaults.
+- [x] Require actual SHA-256 implementation; remove non-cryptographic fallback.
+- [x] Await IndexedDB project transaction completion and surface dual-store write failures.
+- [ ] Expand regression coverage for storage transaction failures and similarity-scan failure states.
 
 ### Sprint 2 — Quality engineering (P1)
 - [ ] Add SVG adversarial fixtures (CSS, namespaces, nested references, malformed XML, encoding).
 - [ ] Recompute SVG statistics after destructive edits instead of patching counters.
 - [ ] Add full backup/restore round-trip tests for projects, templates, rejections, and metrics.
 - [ ] Validate exported SVG, QC report, metadata, CSV, and ZIP as one package.
-- [ ] Add CI for install, lint, tests, and production build.
+- [x] Add CI workflow for install, lint, tests, and production build. (Execution still needs confirmation.)
 
 ### Sprint 3 — Production intelligence (P2)
 - [ ] Metadata quality and keyword relevance scoring.
