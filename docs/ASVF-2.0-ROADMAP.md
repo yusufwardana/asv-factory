@@ -30,8 +30,11 @@
 - [ ] Add SVG adversarial fixtures (CSS, namespaces, nested references, malformed XML, encoding).
 - [ ] Recompute SVG statistics after destructive edits instead of patching counters.
 - [ ] Add full backup/restore round-trip tests for projects, templates, rejections, and metrics.
+- [x] Validate backup envelope, project shape, duplicate IDs, rejection history, metrics, file size, and per-slot SVG size before restore.
+- [x] Guard restore after SVG sanitization so an empty valid-project set cannot replace the active workspace.
 - [ ] Validate exported SVG, QC report, metadata, CSV, and ZIP as one package.
-- [x] Add CI workflow for install, lint, tests, and production build. (Execution still needs confirmation.)
+- [x] Add CI workflow for install, lint, tests, and production build.
+- [ ] Confirm CI after resolving Vite 8 / esbuild peer dependency mismatch (first run failed at dependency installation).
 
 ### Sprint 3 — Production intelligence (P2)
 - [ ] Metadata quality and keyword relevance scoring.
