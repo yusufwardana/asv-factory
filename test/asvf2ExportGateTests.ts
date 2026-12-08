@@ -1,4 +1,6 @@
 import { evaluateExportGate, ExportGateInput } from '../src/lib/exportGate';
+import { createDefaultProject } from '../src/lib/storage';
+import { computeSha256 } from '../src/lib/domUtils';
 
 let passed = 0;
 let failed = 0;
@@ -35,6 +37,14 @@ assert(evaluateExportGate({ ...valid, hasLiveText: true, assetType: 'single-icon
 assert(!evaluateExportGate({ ...valid, humanReviewed: false }).allowed, 'Requires human review');
 assert(!evaluateExportGate({ ...valid, approvedForExport: false }).allowed, 'Requires explicit export approval');
 assert(!evaluateExportGate({ ...valid, preflightFailCount: 1, verificationState: 'pending', similarityState: 'failed', humanReviewed: false, approvedForExport: false }).allowed, 'Accumulates multiple blocking reasons');
+
+const starter = createDefaultProject();
+assert(starter.status === 'ASSEMBLY', 'Starter project begins in ASSEMBLY');
+assert(starter.humanReviewed === false, 'Starter project is not falsely marked human-reviewed');
+assert(starter.approvedForExport === false, 'Starter project requires explicit export approval');
+assert(Object.values(starter.aiChecklist).every(value => value === false), 'AI provenance checklist requires explicit contributor confirmation');
+const sha = await computeSha256('ASVF 2.0 integrity check');
+assert(/^[a-f0-9]{64}$/.test(sha), 'Integrity helper returns a 64-character SHA-256 digest');
 
 console.log(`\nASVF 2.0 export gate: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exitCode = 1;
